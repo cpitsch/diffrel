@@ -10,7 +10,7 @@ use process_mining::core::event_data::object_centric::linked_ocel::LinkedOCELAcc
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Qualifier<'a> {
     Single(&'a str),
     Multiple(BTreeSet<&'a str>),
@@ -140,7 +140,7 @@ pub fn compute_ordered_relation_types<'a, T>(
     counts_2: &[(T, RelationshipCount<'a>)],
     target_type_filter: Option<&HashSet<&str>>,
 ) -> Vec<(Qualifier<'a>, &'a str)> {
-    let all: HashSet<(Qualifier<'a>, &'a str)> = counts_1
+    let all: BTreeSet<(Qualifier<'a>, &'a str)> = counts_1
         .iter()
         .chain(counts_2.iter())
         .flat_map(|(_, x)| x.keys())
@@ -315,7 +315,6 @@ where
     T::EventRepr: Eq + Hash + Copy + Sync + Send,
 {
     let e2e_type = e2e_type.unwrap_or_default();
-    // let mut event_to_rels: HashMap<T::EventRepr, RelationshipCount<'a>> = HashMap::new();
 
     #[cfg(not(feature = "rayon"))]
     let evs = linked_ocel.get_all_evs();
@@ -325,7 +324,7 @@ where
         .collect::<Vec<_>>()
         .into_par_iter();
 
-    let event_to_rels: HashMap<T::EventRepr, RelationshipCount<'a>> = evs
+    let event_to_rels: Vec<(T::EventRepr, RelationshipCount<'a>)> = evs
         .map(|ev1| {
             let ev1_time = linked_ocel.get_ev_time(ev1);
 
@@ -448,9 +447,12 @@ where
     }
 
     let mut counter = OcelEventRelationshipCounter::default();
-    for (ev_index, rels) in event_to_rels {
-        let etype = linked_ocel.get_ev_type_of(ev_index);
-        counter.entry(etype).or_default().push((ev_index, rels));
+    // Iterate over events instead of event_to_rels for deterministic order
+    for ev_index in linked_ocel.get_all_evs() {
+        if let Some(rels) = event_to_rels.remove(&ev_index) {
+            let etype = linked_ocel.get_ev_type_of(ev_index);
+            counter.entry(etype).or_default().push((ev_index, rels));
+        }
     }
 
     counter
@@ -531,9 +533,12 @@ where
     }
 
     let mut counter = OcelEventRelationshipCounter::default();
-    for (ev_index, rels) in event_to_rels {
-        let etype = linked_ocel.get_ev_type_of(ev_index);
-        counter.entry(etype).or_default().push((ev_index, rels));
+    // Iterate over events instead of event_to_rels for deterministic order
+    for ev_index in linked_ocel.get_all_evs() {
+        if let Some(rels) = event_to_rels.remove(&ev_index) {
+            let etype = linked_ocel.get_ev_type_of(ev_index);
+            counter.entry(etype).or_default().push((ev_index, rels));
+        }
     }
 
     counter
